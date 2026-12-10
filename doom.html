@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<title>JS DOOM Raycaster</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body {
+    background: #0d0d0d;
+    color: #fff;
+    font-family: 'Courier New', monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+  }
+  canvas {
+    border: 4px solid #444;
+    box-shadow: 0 0 30px rgba(255, 0, 0, 0.35);
+    cursor: crosshair;
+    image-rendering: pixelated;
+  }
+  .hud {
+    width: 640px;
+    background: #222;
+    border: 4px solid #444;
+    border-top: none;
+    padding: 12px 20px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 18px;
+    font-weight: bold;
+  }
+  .red { color: #ff3333; }
+  .green { color: #33ff33; }
+  .hint { margin-top: 10px; color: #888; font-size: 14px; }
+</style>
+</head>
+<body>
+
+  <canvas id="game" width="640" height="400"></canvas>
+  <div class="hud">
+    <div>VIDA: <span id="hp" class="green">100%</span></div>
+    <div>MUNIÇÃO: <span id="ammo" class="red">50</span></div>
+    <div>INIMIGOS: <span id="enemies-left" class="red">0</span></div>
+  </div>
+  <div class="hint">Controles: <b>W A S D</b> ou <b>Setas</b> para mover/girar | <b>ESPAÇO</b> ou <b>CLIQUE</b> para atirar</div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width;
+const H = canvas.height;
+
+// Mapa da fase (1 = parede vermelha, 2 = parede cinza, 3 = porta/saída)
+const map = [,
+ ,
+ ,
+ ,
+ ,
+ ,
+ ,
+ ,
+ ,
+ ,
+ ,
+ ,
+  [1,1,1,1,1,1,1,3,3,3,1,1,1,1,1,1]
+];
+
+// Jogador
+const player = {
+  x: 2.5,
+  y: 2.5,
+  dir: 0,
+  fov: Math.PI / 3,
+  speed: 0.06,
+  rotSpeed: 0.045,
+  hp: 100,
+  ammo: 50,
+  shootAnim: 0
+};
+
+// Inimigos (Imps)
+let enemies = [
+  { x: 5.5, y: 3.5, alive: true, hp: 2 },
+  { x: 10.5, y: 2.5, alive: true, hp: 2 },
+  { x: 8.5, y: 6.5, alive: true, hp: 2 },
+  { x: 13.5, y: 8.5, alive: true, hp: 2 },
+  { x: 4.5, y: 10.5, alive: true, hp: 2 },
+  { x: 8.5, y: 11.5, alive: true, hp: 3 }
+];
+
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'Space') shoot();
+});
+window.addEventListener('keyup', e => keys[e.code] = false);
+canvas.addEventListener('mousedown', shoot);
+
+function shoot() {
+  if (player.shootAnim > 0 || player.ammo <= 0 || player.hp <= 0) return;
+  player.ammo--;
+  player.shootAnim = 10;
+  document.getElementById('ammo').textContent = player.ammo;
+
+  // Verifica se algum inimigo está na mira central
+  let target = null;
+  let minDist = Infinity;
+
+  for (let en of enemies) {
+    if (!en.alive) continue;
+    const dx = en.x - player.x;
+    const dy = en.y - player.y;
+    const dist = Math.hypot(dx, dy);
+    let angle = Math.atan2(dy, dx) - player.dir;
+    while (angle < -Math.PI) angle += Math.PI * 2;
+    while (angle > Math.PI) angle -= Math.PI * 2;
+
+    if (Math.abs(angle) < 0.18 && dist < minDist) {
+      // Verifica se não há parede na frente
+      if (!hasWallBetween(player.x, player.y, en.x, en.y)) {
+        minDist = dist;
+        target = en;
+      }
+    }
+  }
+
+  if (target) {
+    target.hp--;
+    if (target.hp <= 0) target.alive = false;
+  }
+}
+
+function hasWallBetween(x1, y1, x2, y2) {
+  const steps = 30;
+  for (let i = 1; i < steps; i++) {
+    const t = i / steps;
+    const cx = Math.floor(x1 + (x2 - x1) * t);
+    const cy = Math.floor(y1 + (y2 - y1) * t);
+    if (map[cy] && map[cy][cx] > 0) return true;
+  }
+  return false;
+}
+
+function update() {
+  if (player.hp <= 0) return;
+
+  if (keys['KeyA'] || keys['ArrowLeft']) player.dir -= player.rotSpeed;
+  if (keys['KeyD'] || keys['ArrowRight']) player.dir += player.rotSpeed;
+
+  let moveStep = 0;
+  if (keys['KeyW'] || keys['ArrowUp']) moveStep = player.speed;
+  if (keys['KeyS'] || keys['ArrowDown']) moveStep = -player.speed;
+
+  if (moveStep !== 0) {
+    const nx = player.x + Math.cos(player.dir) * moveStep;
+    const ny = player.y + Math.sin(player.dir) * moveStep;
+    if (map[Math.floor(player.y)][Math.floor(nx)] === 0) player.x = nx;
+    if (map[Math.floor(ny)][Math.floor(player.x)] === 0) player.y = ny;
+  }
+
+  if (player.shootAnim > 0) player.shootAnim--;
+
+  // IA simples dos inimigos (perseguem quando veem o jogador)
+  let aliveCount = 0;
+  for (let en of enemies) {
+    if (!en.alive) continue;
+    aliveCount++;
+    const dx = player.x - en.x;
+    const dy = player.y - en.y;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist < 7 && !hasWallBetween(en.x, en.y, player.x, player.y)) {
+      if (dist > 0.8) {
+        en.x += (dx / dist) * 0.02;
+        en.y += (dy / dist) * 0.02;
+      } else {
+        player.hp = Math.max(0, player.hp - 0.3);
+        document.getElementById('hp').textContent = Math.ceil(player.hp) + '%';
+      }
+    }
+  }
+  document.getElementById('enemies-left').textContent = aliveCount;
+}
+
+function render() {
+  // Teto e Chão
+  ctx.fillStyle = '#1f0808';
+  ctx.fillRect(0, 0, W, H / 2);
+  ctx.fillStyle = '#222222';
+  ctx.fillRect(0, H / 2, W, H / 2);
+
+  const zBuffer = new Array(W);
+
+  // Raycasting das paredes
+  for (let x = 0; x < W; x++) {
+    const rayAngle = (player.dir - player.fov / 2) + (x / W) * player.fov;
+    const eyeX = Math.cos(rayAngle);
+    const eyeY = Math.sin(rayAngle);
+
+    let dist = 0;
+    let hitWall = 0;
+
+    while (hitWall === 0 && dist < 20) {
+      dist += 0.04;
+      const testX = Math.floor(player.x + eyeX * dist);
+      const testY = Math.floor(player.y + eyeY * dist);
+
+      if (testX < 0 || testX >= map[0].length || testY < 0 || testY >= map.length) {
+        hitWall = 1;
+        dist = 20;
+      } else if (map[testY][testX] > 0) {
+        hitWall = map[testY][testX];
+      }
+    }
+
+    // Correção de olho de peixe
+    const correctedDist = dist * Math.cos(rayAngle - player.dir);
+    zBuffer[x] = correctedDist;
+
+    const wallHeight = Math.min(H, H / correctedDist);
+    const top = (H - wallHeight) / 2;
+
+    // Sombreamento por distância
+    const shade = Math.max(0.15, 1 - correctedDist / 14);
+    if (hitWall === 1) ctx.fillStyle = `rgb(${170 * shade}, ${25 * shade}, ${25 * shade})`;
+    else if (hitWall === 2) ctx.fillStyle = `rgb(${110 * shade}, ${110 * shade}, ${120 * shade})`;
+    else ctx.fillStyle = `rgb(${30 * shade}, ${160 * shade}, ${40 * shade})`;
+
+    ctx.fillRect(x, top, 1, wallHeight);
+  }
+
+  // Renderização dos inimigos (Sprites ordenados do mais longe para o mais perto)
+  const sortedEnemies = enemies
+    .filter(e => e.alive)
+    .map(e => ({ ...e, dist: Math.hypot(e.x - player.x, e.y - player.y) }))
+    .sort((a, b) => b.dist - a.dist);
+
+  for (let en of sortedEnemies) {
+    const dx = en.x - player.x;
+    const dy = en.y - player.y;
+    let angle = Math.atan2(dy, dx) - player.dir;
+    while (angle < -Math.PI) angle += Math.PI * 2;
+    while (angle > Math.PI) angle -= Math.PI * 2;
+
+    if (Math.abs(angle) < player.fov * 0.75) {
+      const screenX = (0.5 + angle / player.fov) * W;
+      const size = Math.min(H, (H / en.dist) * 0.8);
+      const top = (H - size) / 2 + size * 0.1;
+
+      if (en.dist < zBuffer[Math.floor(screenX)]) {
+        // Corpo do monstro
+        ctx.fillStyle = '#992200';
+        ctx.fillRect(screenX - size * 0.3, top, size * 0.6, size * 0.9);
+        // Olhos brilhantes
+        ctx.fillStyle = '#ffff00';
+        ctx.fillRect(screenX - size * 0.18, top + size * 0.2, size * 0.1, size * 0.08);
+        ctx.fillRect(screenX + size * 0.08, top + size * 0.2, size * 0.1, size * 0.08);
+        // Boca
+        ctx.fillStyle = '#000';
+        ctx.fillRect(screenX - size * 0.15, top + size * 0.45, size * 0.3, size * 0.12);
+      }
+    }
+  }
+
+  // Escopeta em primeira pessoa
+  const recoil = player.shootAnim * 3;
+  if (player.shootAnim > 7) {
+    // Clarão do tiro
+    ctx.fillStyle = 'rgba(255, 200, 50, 0.8)';
+    ctx.beginPath();
+    ctx.arc(W / 2, H - 105, 45, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#333';
+  ctx.fillRect(W / 2 - 22, H - 95 + recoil, 44, 95);
+  ctx.fillStyle = '#111';
+  ctx.fillRect(W / 2 - 14, H - 105 + recoil, 12, 20);
+  ctx.fillRect(W / 2 + 2, H - 105 + recoil, 12, 20);
+
+  // Mira central
+  ctx.strokeStyle = '#0f0';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - 8, H / 2); ctx.lineTo(W / 2 + 8, H / 2);
+  ctx.moveTo(W / 2, H / 2 - 8); ctx.lineTo(W / 2, H / 2 + 8);
+  ctx.stroke();
+
+  // Minimapa no canto superior esquerdo
+  const tile = 7;
+  for (let r = 0; r < map.length; r++) {
+    for (let c = 0; c < map[r].length; c++) {
+      ctx.fillStyle = map[r][c] > 0 ? '#888' : 'rgba(0,0,0,0.6)';
+      ctx.fillRect(10 + c * tile, 10 + r * tile, tile - 1, tile - 1);
+    }
+  }
+  ctx.fillStyle = '#0f0';
+  ctx.fillRect(10 + player.x * tile - 2, 10 + player.y * tile - 2, 4, 4);
+
+  // Telas de Vitória / Derrota
+  if (player.hp <= 0) {
+    ctx.fillStyle = 'rgba(180, 0, 0, 0.7)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 40px Courier New';
+    ctx.fillText('VOCÊ MORREU', W / 2 - 130, H / 2);
+  } else if (enemies.every(e => !e.alive)) {
+    ctx.fillStyle = 'rgba(0, 120, 0, 0.6)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 36px Courier New';
+    ctx.fillText('FASE CONCLUÍDA!', W / 2 - 160, H / 2);
+  }
+}
+
+function loop() {
+  update();
+  render();
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
+

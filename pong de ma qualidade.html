@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>Bolinha e Plataformas</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #111; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <canvas id="tela"></canvas>
+
+  <script>
+    const canvas = document.getElementById('tela');
+    const ctx = canvas.getContext('2d');
+
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+
+    // Placar dos jogadores
+    let pontosEsquerda = 0;
+    let pontosDireita = 0;
+
+    // Configurações da bolinha (velocidade reduzida)
+    const velocidadeBaseX = 7;
+    const velocidadeBaseY = 5.5;
+
+    let bola = {
+      x: canvas.width / 2,
+      y: canvas.height / 2,
+      vx: velocidadeBaseX,
+      vy: velocidadeBaseY,
+      raio: 15
+    };
+
+    // Configurações das plataformas
+    const larguraPlat = 20;
+    const alturaPlat = 120;
+    const velocidadePlat = 10;
+
+    let platEsquerda = {
+      x: 30,
+      y: canvas.height / 2 - alturaPlat / 2,
+      subindo: false,
+      descendo: false
+    };
+
+    let platDireita = {
+      x: canvas.width - 30 - larguraPlat,
+      y: canvas.height / 2 - alturaPlat / 2,
+      subindo: false,
+      descendo: false
+    };
+
+    // Controles do teclado (W/S para esquerda, Setas para direita)
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'w' || e.key === 'W') platEsquerda.subindo = true;
+      if (e.key === 's' || e.key === 'S') platEsquerda.descendo = true;
+      if (e.key === 'ArrowUp') platDireita.subindo = true;
+      if (e.key === 'ArrowDown') platDireita.descendo = true;
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.key === 'w' || e.key === 'W') platEsquerda.subindo = false;
+      if (e.key === 's' || e.key === 'S') platEsquerda.descendo = false;
+      if (e.key === 'ArrowUp') platDireita.subindo = false;
+      if (e.key === 'ArrowDown') platDireita.descendo = false;
+    });
+
+    // Função para reiniciar a bola no centro após um ponto
+    function reiniciarBola(direcaoX) {
+      bola.x = canvas.width / 2;
+      bola.y = canvas.height / 2;
+      // Lança a bola na direção de quem sofreu o ponto, com direção vertical aleatória
+      bola.vx = velocidadeBaseX * direcaoX;
+      bola.vy = velocidadeBaseY * (Math.random() > 0.5 ? 1 : -1);
+    }
+
+    function desenharPlacar() {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+      ctx.font = 'bold 64px sans-serif';
+      ctx.textAlign = 'center';
+
+      // Pontuação esquerda e direita
+      ctx.fillText(pontosEsquerda, canvas.width * 0.25, 80);
+      ctx.fillText(pontosDireita, canvas.width * 0.75, 80);
+
+      // Linha tracejada divisória no meio da quadra
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+      ctx.lineWidth = 4;
+      ctx.setLineDash([15, 15]);
+      ctx.beginPath();
+      ctx.moveTo(canvas.width / 2, 0);
+      ctx.lineTo(canvas.width / 2, canvas.height);
+      ctx.stroke();
+      ctx.setLineDash([]); // Reseta o tracejado
+    }
+
+    function animar() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      desenharPlacar();
+
+      // Movimenta as plataformas dentro dos limites da tela
+      if (platEsquerda.subindo && platEsquerda.y > 0) platEsquerda.y -= velocidadePlat;
+      if (platEsquerda.descendo && platEsquerda.y + alturaPlat < canvas.height) platEsquerda.y += velocidadePlat;
+      
+      if (platDireita.subindo && platDireita.y > 0) platDireita.y -= velocidadePlat;
+      if (platDireita.descendo && platDireita.y + alturaPlat < canvas.height) platDireita.y += velocidadePlat;
+
+      // Desenha as plataformas
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(platEsquerda.x, platEsquerda.y, larguraPlat, alturaPlat);
+      ctx.fillRect(platDireita.x, platDireita.y, larguraPlat, alturaPlat);
+
+      // Desenha a bolinha
+      ctx.beginPath();
+      ctx.arc(bola.x, bola.y, bola.raio, 0, Math.PI * 2);
+      ctx.fillStyle = '#00ffcc';
+      ctx.fill();
+
+      // Atualiza posição da bolinha
+      bola.x += bola.vx;
+      bola.y += bola.vy;
+
+      // Rebate no teto e no chão
+      if (bola.y + bola.raio > canvas.height || bola.y - bola.raio < 0) {
+        bola.vy = -bola.vy;
+      }
+
+      // Colisão com a plataforma esquerda (acelera 3% a cada rebatida)
+      if (
+        bola.x - bola.raio < platEsquerda.x + larguraPlat &&
+        bola.x + bola.raio > platEsquerda.x &&
+        bola.y > platEsquerda.y &&
+        bola.y < platEsquerda.y + alturaPlat
+      ) {
+        bola.vx = Math.abs(bola.vx) * 1.03;
+        bola.vy *= 1.03;
+      }
+
+      // Colisão com a plataforma direita (acelera 3% a cada rebatida)
+      if (
+        bola.x + bola.raio > platDireita.x &&
+        bola.x - bola.raio < platDireita.x + larguraPlat &&
+        bola.y > platDireita.y &&
+        bola.y < platDireita.y + alturaPlat
+      ) {
+        bola.vx = -Math.abs(bola.vx) * 1.03;
+        bola.vy *= 1.03;
+      }
+
+      // Verifica se saiu pela esquerda (ponto para a direita)
+      if (bola.x + bola.raio < 0) {
+        pontosDireita++;
+        reiniciarBola(-1);
+      }
+
+      // Verifica se saiu pela direita (ponto para a esquerda)
+      if (bola.x - bola.raio > canvas.width) {
+        pontosEsquerda++;
+        reiniciarBola(1);
+      }
+
+      requestAnimationFrame(animar);
+    }
+
+    animar();
+  </script>
+</body>
+</html>
+
+
+
